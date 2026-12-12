@@ -84,18 +84,26 @@
     situacao:  [/situa[cç][aã]o|status|ativo/]
   };
 
-  function colunasDe(tabela){
-    let ths = Array.from(tabela.querySelectorAll('thead th'));
-    if(!ths.length){ const tr = tabela.querySelector('tr'); ths = tr ? Array.from(tr.cells) : []; }
-    const titulos = ths.map(th => norm(th.textContent));
+  // Acha, pra cada campo do dicionário, a primeira coluna cujo título bate
+  // com algum dos padrões (em ordem — o primeiro padrão que achar uma coluna
+  // ainda livre vence), sem repetir coluna entre campos. Usado tanto pra
+  // tabela de membros (COLUNAS) quanto pra de especialidades (COLUNAS_ESP).
+  function acharColunas(titulos, dict){
     const idx = {};
-    Object.keys(COLUNAS).forEach(campo => {
-      for(const re of COLUNAS[campo]){
+    Object.keys(dict).forEach(campo => {
+      for(const re of dict[campo]){
         const i = titulos.findIndex((t, j) => re.test(t) && !Object.values(idx).includes(j));
         if(i !== -1){ idx[campo] = i; break; }
       }
     });
-    return { idx, titulos };
+    return idx;
+  }
+
+  function colunasDe(tabela){
+    let ths = Array.from(tabela.querySelectorAll('thead th'));
+    if(!ths.length){ const tr = tabela.querySelector('tr'); ths = tr ? Array.from(tr.cells) : []; }
+    const titulos = ths.map(th => norm(th.textContent));
+    return { idx: acharColunas(titulos, COLUNAS), titulos };
   }
 
   function acharTabela(){
@@ -227,32 +235,46 @@
   // ------------------------------------------------------------------
   const PAGINA_ESP = 'visualiza_membro_esp.php';
 
+  // Mesma ideia do COLUNAS (desbravadores), mas pras colunas da tela de
+  // especialidades — o título da coluna varia entre clubes/versões do SGC
+  // (ex.: "Especialidade" vs "Nome da Especialidade" vs "Título"), por isso
+  // vários padrões por campo, do mais específico pro mais genérico.
+  const COLUNAS_ESP = {
+    especialidade: [/^especialidade$/, /^t[ií]tulo$/, /^nome( da especialidade)?$/, /especialidade/],
+    id:            [/^id$/, /^c[oó]d(igo)?$/],
+    area:          [/^[aá]rea$/, /[aá]rea/, /categoria/],
+    instrutor:     [/instrutor/],
+    cadastro:      [/cadastro/, /lan[cç]amento/],
+    conclusao:     [/conclus/],
+    clube:         [/^clube$/]
+  };
+
   function lerEspecialidadesDe(doc){
     const tabelas = Array.from(doc.querySelectorAll('table')).filter(t => !t.closest('#robo-sgc-painel'));
     let melhor = null;
     tabelas.forEach(t => {
       const { titulos } = colunasDe(t);
-      const iEsp = titulos.findIndex(x => /^especialidade/.test(x));
-      if(iEsp === -1) return;
-      const linhas = Array.from(t.querySelectorAll('tbody tr')).filter(tr => tr.cells.length > iEsp);
-      if(!melhor || linhas.length > melhor.linhas.length) melhor = { titulos, linhas, iEsp };
+      const idx = acharColunas(titulos, COLUNAS_ESP);
+      if(idx.especialidade === undefined) return;
+      const linhas = Array.from(t.querySelectorAll('tbody tr')).filter(tr => tr.cells.length > idx.especialidade);
+      if(!melhor || linhas.length > melhor.linhas.length) melhor = { idx, linhas };
     });
     if(!melhor) return null;
-    const { titulos, linhas, iEsp } = melhor;
-    const col = re => titulos.findIndex(x => re.test(x));
-    const iId = col(/^id$/), iArea = col(/^area|^categoria/), iInstr = col(/^instrutor/), iCad = col(/^cadastro/), iConc = col(/^conclus/), iClube = col(/^clube/);
-    const cel = (tr, i) => (i === -1 || !tr.cells[i]) ? '' : limpo(tr.cells[i].textContent);
+    const { idx, linhas } = melhor;
+    const cel = (tr, i) => (i === undefined || !tr.cells[i]) ? '' : limpo(tr.cells[i].textContent);
     return linhas.map(tr => ({
-      id: cel(tr, iId), especialidade: cel(tr, iEsp), area: cel(tr, iArea), instrutor: cel(tr, iInstr),
-      cadastro: cel(tr, iCad), conclusao: cel(tr, iConc), clube: cel(tr, iClube)
+      id: cel(tr, idx.id), especialidade: cel(tr, idx.especialidade), area: cel(tr, idx.area), instrutor: cel(tr, idx.instrutor),
+      cadastro: cel(tr, idx.cadastro), conclusao: cel(tr, idx.conclusao), clube: cel(tr, idx.clube)
     })).filter(x => x.especialidade && !/nenhum registro|no data|sem registros/i.test(x.especialidade));
   }
 
   function nomeDoMembro(doc){
-    // Não usa o <title>: lá vem "Especialidades - Secretaria".
-    const h = Array.from(doc.querySelectorAll('h1, h2, h3, h4, h5, .box-title, .content-header'))
-      .map(x => limpo(x.textContent)).find(t => /^especialidades\s*[-–]\s*\S/i.test(t) && !/^especialidades\s*[-–]\s*secretaria$/i.test(t));
-    return h ? h.replace(/^especialidades\s*[-–]\s*/i, '').trim() : '';
+    // Não usa o <title>: lá vem "Especialidades - Secretaria". Aceita vários
+    // formatos de separador (traço, travessão, dois-pontos ou só espaço) e
+    // mais alguns lugares comuns onde o título da tela costuma ficar.
+    const h = Array.from(doc.querySelectorAll('h1, h2, h3, h4, h5, legend, .box-title, .content-header, .panel-title, .page-header, .titulo'))
+      .map(x => limpo(x.textContent)).find(t => /^especialidades?\b[\s:–-]+\S/i.test(t) && !/^especialidades?\b[\s:–-]+secretaria$/i.test(t));
+    return h ? h.replace(/^especialidades?\s*[-–:]*\s*/i, '').trim() : '';
   }
 
   async function guardarEsp(lidos){
@@ -296,13 +318,30 @@
       return;
     }
 
-    // 2) Lista de membros: acha os cod_usuario nos links da página.
+    // 2) Lista de membros: acha os cod_usuario nos links da página. Também
+    // lê a tabela de membros (mesmo leitor de "Trazer desbravadores") pra
+    // ter um nome de reserva — a tela de especialidades de cada um pode não
+    // ter um título que bata com o padrão esperado, e sem isso o membro
+    // inteiro era descartado mesmo tendo as especialidades certinhas.
+    const achadoLista = acharTabela();
+    const nomePorCod = new Map();
+    if(achadoLista && achadoLista.colunas.idx.nome !== undefined){
+      Array.from(achadoLista.tabela.querySelectorAll('tbody tr')).forEach(tr => {
+        const a = tr.querySelector('a[href*="cod_usuario="]');
+        const celNome = tr.cells[achadoLista.colunas.idx.nome];
+        if(!a || !celNome) return;
+        try{
+          const cod = new URL(a.getAttribute('href'), location.href).searchParams.get('cod_usuario');
+          if(cod) nomePorCod.set(cod, limpo(celNome.textContent));
+        } catch(e){ /* link estranho */ }
+      });
+    }
     const vistos = new Map();
     Array.from(document.querySelectorAll('a[href*="cod_usuario="]')).forEach(a => {
       try{
         const u = new URL(a.getAttribute('href'), location.href);
         const cod = u.searchParams.get('cod_usuario');
-        if(cod && !vistos.has(cod)) vistos.set(cod, limpo(a.closest('tr') ? a.closest('tr').textContent : a.textContent));
+        if(cod && !vistos.has(cod)) vistos.set(cod, nomePorCod.get(cod) || '');
       } catch(e){ /* link estranho */ }
     });
     if(!vistos.size){
@@ -312,12 +351,13 @@
     if(!confirm('Achei ' + vistos.size + ' membro(s) nesta tela. Ler as especialidades de todos? (só leitura, pode levar uns minutos)')) return;
     const lidos = [], falhas = [];
     let n = 0;
-    for(const cod of vistos.keys()){
+    for(const [cod, nomeDaLista] of vistos){
       n++;
       status('Lendo ' + n + ' de ' + vistos.size + '...');
       try{
         const r = await lerPaginaEsp(cod);
-        if(r.nome) lidos.push({ codUsuario: cod, nome: r.nome, especialidades: r.especialidades });
+        const nome = r.nome || nomeDaLista;
+        if(nome) lidos.push({ codUsuario: cod, nome, especialidades: r.especialidades });
         else falhas.push(cod);
       } catch(e){ falhas.push(cod); }
       await espera(350); // sem pressa, pra não sobrecarregar o SGC
