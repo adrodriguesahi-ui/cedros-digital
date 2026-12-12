@@ -5659,6 +5659,13 @@
     .lb-view .pl-scroll > *{ max-width:var(--col-inicio); margin-left:auto; margin-right:auto; }
     .lb-view .lb-corpo{ padding-left:0; padding-right:0; }
   }
+
+  /* Lista de sugestões própria dos campos com <datalist> (ver SugestoesCampo). */
+  .sug-painel{ position:fixed; z-index:100000; overflow-y:auto; overscroll-behavior:contain; background:#16241b; border:1px solid rgba(255,255,255,0.16); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,0.55); padding:4px; }
+  .sug-painel[hidden]{ display:none; }
+  .sug-item{ display:block; width:100%; text-align:left; background:none; border:0; color:var(--cream); font:inherit; font-size:14px; line-height:1.3; padding:10px; border-radius:8px; cursor:pointer; }
+  .sug-item + .sug-item{ border-top:1px solid rgba(255,255,255,0.06); }
+  .sug-item:hover, .sug-item.ativo{ background:rgba(255,255,255,0.09); }
 </style>
 </head>
 <body>
@@ -14641,6 +14648,23 @@
               </div>
             </div>
             <div class="co-card">
+              <h4 class="co-card-titulo">Classes no SGC</h4>
+              <p class="co-nota">Marque as classes <b>Regulares</b> e <b>Avançadas</b> concluídas que devem ser lançadas no SGC (tela "Inserir Classe"). O robô confere no SGC e <b>não registra o que já existe lá</b>; cada lançamento ainda pede a sua confirmação.</p>
+              <label class="co-label" for="coSgcClInstrutor">Instrutor que assina as classes</label>
+              <select id="coSgcClInstrutor" class="co-input"></select>
+              <div class="co-filtros">
+                <input type="search" id="coSgcClBusca" class="co-input" placeholder="Buscar desbravador…" autocomplete="off">
+                <select id="coSgcClNivel" class="co-input" aria-label="Tipo de classe"><option value="">Regular e Avançada</option><option value="regular">Só Regular</option><option value="avancada">Só Avançada</option></select>
+                <input type="date" id="coSgcClDesde" class="co-input" aria-label="A partir de">
+              </div>
+              <p class="co-nota" style="margin-top:-2px;">O campo de data mostra só as classes concluídas a partir dela. Classes sem data de conclusão não aparecem: registre a data na ficha do desbravador.</p>
+              <div id="coSgcClLista" class="co-folha-lista" style="max-height:420px;"></div>
+              <div class="co-acoes">
+                <button type="button" class="co-btn" id="coSgcClEnviar">Enviar classes ao SGC</button>
+                <small id="coSgcClContagem" class="co-nota" style="margin:0;"></small>
+              </div>
+            </div>
+            <div class="co-card">
               <h4 class="co-card-titulo">Robô do SGC</h4>
               <p class="co-nota" id="coRoboStatus">Verificando o robô…</p>
               <label class="co-assin-op" style="margin-bottom:10px;"><input type="checkbox" id="coSgcSimular"> Só simular (preenche no SGC, mas não salva)</label>
@@ -14666,6 +14690,12 @@
               <p class="co-nota">Só o histórico: o que cada desbravador concluiu em cada ano, sem os requisitos.</p>
               <select id="coHistAno" class="co-input"></select>
               <button type="button" class="co-btn" id="coHistBtn">Gerar PDF</button>
+            </div>
+            <div class="co-card">
+              <h4 class="co-card-titulo">Classes e especialidades do ano, por classe</h4>
+              <p class="co-nota">O mesmo histórico, mas organizado por classe (Amigo, Companheiro, Pesquisador...) em vez de por desbravador — pra conferir turma por turma.</p>
+              <select id="coHistClasseAno" class="co-input"></select>
+              <button type="button" class="co-btn" id="coHistClasseBtn">Gerar PDF</button>
             </div>
             <div class="co-card">
               <h4 class="co-card-titulo">Relatório geral do clube</h4>
@@ -15880,6 +15910,145 @@
 </div>
 
 <script>
+  // SugestoesCampo — lista de sugestões própria para todo <input list="...">.
+  // No app do celular (Android) a lista nativa do <datalist> abre transparente,
+  // por cima da tela inteira. O atributo list vira data-sug-lista (inclusive em
+  // campos criados ou alterados depois) e a lista é desenhada aqui, presa ao
+  // <body>, sem mexer no layout da tela. Escolher dispara input e change, como
+  // o datalist fazia.
+  const SugestoesCampo = (() => {
+    const MAX = 50;
+    const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    let campo = null, painel = null, ativo = -1, escolhendo = false;
+
+    function converter(el){
+      if(!el || el.tagName !== 'INPUT') return;
+      const id = el.getAttribute('list');
+      if(id === null) return;
+      el.dataset.sugLista = id;
+      el.removeAttribute('list');
+      if(!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
+      if(el === document.activeElement){ campo = el; abrir(); }
+    }
+    function converterEm(raiz){
+      if(raiz.nodeType !== 1) return;
+      converter(raiz);
+      raiz.querySelectorAll('input[list]').forEach(converter);
+    }
+    function painelEl(){
+      if(painel) return painel;
+      painel = document.createElement('div');
+      painel.className = 'sug-painel';
+      painel.setAttribute('role', 'listbox');
+      painel.hidden = true;
+      // pointerdown + preventDefault: escolhe sem tirar o foco do campo
+      painel.addEventListener('pointerdown', e => {
+        const b = e.target.closest('.sug-item'); if(!b) return;
+        e.preventDefault();
+        escolher(b.textContent);
+      });
+      document.body.appendChild(painel);
+      return painel;
+    }
+    function fechar(){
+      ativo = -1;
+      if(painel){ painel.hidden = true; painel.innerHTML = ''; }
+    }
+    function abrir(){
+      if(!campo || escolhendo) return;
+      const fonte = document.getElementById(campo.dataset.sugLista);
+      if(!fonte || campo.disabled || campo.readOnly){ fechar(); return; }
+      const q = norm(campo.value.trim());
+      const vistos = new Set();
+      const itens = Array.from(fonte.querySelectorAll('option')).map(o => o.value || o.textContent)
+        .filter(v => v && !vistos.has(v) && vistos.add(v));
+      const achados = (q ? itens.filter(v => norm(v).indexOf(q) !== -1) : itens)
+        .filter(v => norm(v) !== q)
+        .sort((a, b) => (norm(a).indexOf(q) === 0 ? 0 : 1) - (norm(b).indexOf(q) === 0 ? 0 : 1))
+        .slice(0, MAX);
+      if(!achados.length){ fechar(); return; }
+      const p = painelEl();
+      p.innerHTML = '';
+      achados.forEach(v => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'sug-item'; b.tabIndex = -1;
+        b.setAttribute('role', 'option'); b.textContent = v;
+        p.appendChild(b);
+      });
+      ativo = -1;
+      p.hidden = false;
+      p.scrollTop = 0;
+      posicionar();
+    }
+    function posicionar(){
+      if(!campo || !painel || painel.hidden) return;
+      const r = campo.getBoundingClientRect();
+      if(!r.width && !r.height){ fechar(); return; }
+      const vv = window.visualViewport;
+      const topoVisivel = vv ? vv.offsetTop : 0;
+      const fundoVisivel = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const larguraTela = document.documentElement.clientWidth;
+      const abaixo = fundoVisivel - r.bottom - 8, acima = r.top - topoVisivel - 8;
+      const paraCima = abaixo < 160 && acima > abaixo;
+      const largura = Math.min(Math.max(r.width, 200), larguraTela - 16);
+      painel.style.left = Math.max(8, Math.min(r.left, larguraTela - largura - 8)) + 'px';
+      painel.style.width = largura + 'px';
+      painel.style.maxHeight = Math.max(96, Math.min(280, paraCima ? acima : abaixo)) + 'px';
+      if(paraCima){ painel.style.top = 'auto'; painel.style.bottom = (window.innerHeight - r.top + 4) + 'px'; }
+      else { painel.style.bottom = 'auto'; painel.style.top = (r.bottom + 4) + 'px'; }
+    }
+    function escolher(valor){
+      const el = campo; if(!el) return;
+      fechar();
+      escolhendo = true;
+      el.value = valor;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      escolhendo = false;
+    }
+    function marcar(i){
+      const itens = painel.querySelectorAll('.sug-item');
+      if(!itens.length) return;
+      ativo = (i + itens.length) % itens.length;
+      itens.forEach((b, k) => b.classList.toggle('ativo', k === ativo));
+      itens[ativo].scrollIntoView({ block: 'nearest' });
+    }
+
+    document.addEventListener('focusin', e => {
+      if(e.target.dataset && e.target.dataset.sugLista !== undefined){ campo = e.target; abrir(); }
+    });
+    document.addEventListener('input', e => { if(e.target === campo) abrir(); });
+    document.addEventListener('focusout', e => {
+      if(e.target !== campo) return;
+      const el = campo;
+      setTimeout(() => { if(document.activeElement !== el){ if(campo === el) campo = null; fechar(); } }, 150);
+    });
+    // Captura: com uma sugestão destacada, Enter escolhe ela e não chega ao campo.
+    document.addEventListener('keydown', e => {
+      if(e.target !== campo || !painel || painel.hidden) return;
+      if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); marcar(ativo + (e.key === 'ArrowDown' ? 1 : -1)); }
+      else if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); fechar(); }
+      else if(e.key === 'Enter' && ativo >= 0){
+        e.preventDefault(); e.stopPropagation();
+        escolher(painel.querySelectorAll('.sug-item')[ativo].textContent);
+      }
+    }, true);
+    document.addEventListener('scroll', e => { if(painel && !painel.contains(e.target)) posicionar(); }, true);
+    window.addEventListener('resize', posicionar);
+    if(window.visualViewport){
+      window.visualViewport.addEventListener('resize', posicionar);
+      window.visualViewport.addEventListener('scroll', posicionar);
+    }
+
+    converterEm(document.documentElement);
+    new MutationObserver(muts => muts.forEach(m => {
+      if(m.type === 'attributes') converter(m.target);
+      else m.addedNodes.forEach(converterEm);
+    })).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['list'] });
+
+    return { fechar };
+  })();
+
   // Breakpoints — espelha os media queries do CSS (max-width:360px / min-width:900px)
   // para que a lógica JS possa reagir ao tamanho de tela sem duplicar os valores.
   const Breakpoints = (() => {
@@ -38796,6 +38965,7 @@ const REQ_SUMMARIES = {
       $('coRelAno').innerHTML = '<option value="todos">Todos os anos</option>' + anos.map(a => '<option value="' + a + '">' + a + '</option>').join('');
       const anosHist = Array.from(new Set(todasEspec.map(e => e.ano).concat(pessoas.flatMap(p => classesDe(p).map(c => c.ano))).filter(Boolean))).sort((a, b) => b - a);
       $('coHistAno').innerHTML = '<option value="todos">Todos os anos</option>' + anosHist.map(a => '<option value="' + a + '">' + a + '</option>').join('');
+      { const at = $('coHistClasseAno').value; $('coHistClasseAno').innerHTML = $('coHistAno').innerHTML; if(at) $('coHistClasseAno').value = at; }
       { const at = $('coFolhaAno').value; $('coFolhaAno').innerHTML = $('coHistAno').innerHTML; if(at) $('coFolhaAno').value = at; renderFolha(); }
       const cat = $('coCatalogo');
       if(cat && !cat.children.length){
@@ -39726,6 +39896,62 @@ const REQ_SUMMARIES = {
       });
       rodape(doc);
       salvarPDF(doc, 'historico-' + (todos ? 'todos-os-anos' : ano) + '.pdf');
+    }
+
+    // Mesmo histórico do ano, mas organizado por classe (Amigo, Companheiro...)
+    // em vez de por desbravador — agrupa pela classe concluída naquele ano, e
+    // lista junto as especialidades do mesmo ano de cada um.
+    function pdfHistoricoPorClasse(ano){
+      const todos = ano === 'todos';
+      const porClasse = {};
+      let totalClasses = 0;
+      pessoas.forEach(p => {
+        const cls = classesDe(p).filter(c => c.classe !== PENDENTE_DIRETORIA && (todos || String(c.ano) === String(ano)));
+        if(!cls.length) return;
+        const especsAno = p.especs.filter(e => todos || String(e.ano) === String(ano));
+        const porClasseDaPessoa = {};
+        cls.forEach(c => { (porClasseDaPessoa[c.classe] = porClasseDaPessoa[c.classe] || []).push(c); });
+        Object.keys(porClasseDaPessoa).forEach(classe => {
+          totalClasses += porClasseDaPessoa[classe].length;
+          (porClasse[classe] = porClasse[classe] || []).push({ nome: p.nome, itens: porClasseDaPessoa[classe], especs: especsAno });
+        });
+      });
+      const chaves = Object.keys(porClasse).sort((a, b) => ordemClasse(a) - ordemClasse(b));
+      if(!chaves.length){ alert(todos ? 'Ainda não há classes concluídas registradas.' : 'Nenhuma classe concluída em ' + ano + '.'); return; }
+      const doc = novoDoc(); if(!doc) return;
+      const tit = todos ? 'Classes e especialidades por classe' : 'Classes e especialidades de ' + ano + ', por classe';
+      let y = cabecalho(doc, 'Classes e especialidades por classe');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(todos ? 'Por classe — todos os anos' : 'Por classe em ' + ano, 16, y); y += 6;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(80, 90, 82);
+      doc.text(plural(totalClasses, 'classe concluída', 'classes concluídas') + ' · ' + hojeLongo(), 16, y); y += 10;
+      doc.setTextColor(20, 24, 20);
+      chaves.forEach(classe => {
+        const linhas = porClasse[classe].sort((a, b) => cmpNome(a.nome, b.nome));
+        y = garantir(doc, y, 20, tit);
+        y = secao(doc, y, classe.toLocaleUpperCase('pt-BR') + '  —  ' + plural(linhas.length, 'desbravador', 'desbravadores'), tit);
+        linhas.forEach(l => {
+          y = garantir(doc, y, 14, tit);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(22, 120, 60); doc.text(l.nome, 16, y); y += 5.6;
+          doc.setFontSize(10);
+          l.itens.forEach(c => {
+            y = garantir(doc, y, 6, tit); doc.setFont('helvetica', 'normal'); doc.setTextColor(20, 24, 20);
+            doc.text(doc.splitTextToSize('•  ' + rotuloClasse(c.classe, c.nivel) + etiquetaInvest(c), 150)[0], 18, y);
+            doc.text(dataOuAno(c.data, c.ano), 194, y, { align: 'right' }); y += 5.6;
+          });
+          if(l.especs.length){
+            y = garantir(doc, y, 6, tit); doc.setFont('helvetica', 'bold'); doc.setTextColor(150, 105, 10); doc.text('Especialidades', 18, y); y += 5.4;
+            l.especs.slice().sort((m, n) => (m.data_conclusao || '').localeCompare(n.data_conclusao || '')).forEach(e => {
+              y = garantir(doc, y, 6, tit); doc.setFont('helvetica', 'normal'); doc.setTextColor(20, 24, 20);
+              doc.text(doc.splitTextToSize('•  ' + e.especialidade + (e.categoria ? ' (' + e.categoria + ')' : '') + etiquetaAssin(e), 148)[0], 20, y);
+              doc.text(dataOuAno(e.data_conclusao, e.ano), 194, y, { align: 'right' }); y += 5.6;
+            });
+          }
+          y += 2.5;
+        });
+        y += 2;
+      });
+      rodape(doc);
+      salvarPDF(doc, 'historico-por-classe-' + (todos ? 'todos-os-anos' : ano) + '.pdf');
     }
 
     // Gráfico de barras no PDF (retângulos), com o valor sobre cada barra.
@@ -40967,6 +41193,11 @@ const REQ_SUMMARIES = {
       $('coSgcInstrutor').innerHTML = '<option value="">' + (instrutores.length ? 'Escolha o instrutor…' : 'Cadastre um instrutor acima') + '</option>' +
         instrutores.map(i => '<option value="' + esc(i.nome) + '">' + esc(i.nome) + '</option>').join('');
       if(atual) $('coSgcInstrutor').value = atual;
+      if($('coSgcClInstrutor')){
+        const atualCl = $('coSgcClInstrutor').value || $('coSgcInstrutor').value;
+        $('coSgcClInstrutor').innerHTML = $('coSgcInstrutor').innerHTML;
+        if(atualCl) $('coSgcClInstrutor').value = atualCl;
+      }
     }
     async function adicionarInstrutor(){
       const nome = $('coSgcNovo').value.trim().replace(/\s+/g, ' ');
@@ -41004,7 +41235,75 @@ const REQ_SUMMARIES = {
       }).join('');
       $('coSgcLista').innerHTML = html || '<p class="co-vazio">Nenhuma especialidade neste filtro.</p>';
       sgcContagem();
+      renderSgcClasses();
     }
+    // ---- Classes Regular e Avançada para o SGC (tela "Inserir Classe") ----
+    function sgcClasses(p){
+      const desde = $('coSgcClDesde').value, nivel = $('coSgcClNivel').value;
+      return classesDe(p).filter(c => (c.nivel === 'regular' || c.nivel === 'avancada') && REGULARES.indexOf(c.classe) !== -1 && c.data &&
+        (!nivel || c.nivel === nivel) && (!desde || String(c.data).slice(0, 10) >= desde))
+        .slice().sort((a, b) => String(a.data).localeCompare(String(b.data)) || (ordemClasse(a.classe) - ordemClasse(b.classe)));
+    }
+    const chaveSgcClasse = (p, c) => p.chave + '|' + c.classe + '|' + c.nivel;
+    function renderSgcClasses(){
+      if(!$('coSgcClLista')) return;
+      const q = norm($('coSgcClBusca').value);
+      const marcados = new Set(Array.from($('coSgcClLista').querySelectorAll('input:checked')).map(i => i.value));
+      const abertos = new Set(Array.from($('coSgcClLista').querySelectorAll('details[open]')).map(d => d.getAttribute('data-p')));
+      const html = pessoas.filter(p => !q || norm(p.nome).indexOf(q) !== -1).map(p => {
+        const cs = sgcClasses(p); if(!cs.length) return '';
+        return '<details class="co-sgc-p" data-p="' + esc(p.chave) + '"' + (abertos.has(String(p.chave)) ? ' open' : '') + '><summary><span>' + esc(p.nome) + '</span><small>' + plural(cs.length, 'classe', 'classes') + '</small></summary>' +
+          '<div class="co-acoes" style="margin-bottom:4px;"><button type="button" class="co-mini" data-sgc-todas="' + esc(p.chave) + '">Marcar todas</button><button type="button" class="co-mini" data-sgc-nenhuma="' + esc(p.chave) + '">Limpar</button></div>' +
+          cs.map(c => { const v = chaveSgcClasse(p, c); return '<label class="co-folha-item"><input type="checkbox" value="' + esc(v) + '"' + (marcados.has(v) ? ' checked' : '') + '><span>' + esc(rotuloClasse(c.classe, c.nivel)) + '</span><small>' + dataBr(c.data) + '</small></label>'; }).join('') +
+          '</details>';
+      }).join('');
+      $('coSgcClLista').innerHTML = html || '<p class="co-vazio">Nenhuma classe Regular ou Avançada concluída neste filtro.</p>';
+      sgcClContagem();
+    }
+    function sgcClContagem(){
+      const n = $('coSgcClLista').querySelectorAll('input:checked').length;
+      $('coSgcClContagem').textContent = n ? plural(n, 'selecionada', 'selecionadas') : '';
+    }
+    async function enviarClassesAoSgc(){
+      if(semTabelaPedidos){ alert('Falta criar as tabelas do robô no banco (supabase/robo-sgc.sql).'); return; }
+      const instrutor = $('coSgcClInstrutor').value;
+      const sel = new Set(Array.from($('coSgcClLista').querySelectorAll('input:checked')).map(i => i.value));
+      if(!sel.size){ alert('Marque pelo menos uma classe.'); return; }
+      if(!instrutor){ alert('Escolha o instrutor que assina as classes.'); return; }
+      const registros = [];
+      pessoas.forEach(p => sgcClasses(p).forEach(c => {
+        if(sel.has(chaveSgcClasse(p, c))) registros.push({ nome: p.nome, especialidade: rotuloClasse(c.classe, c.nivel), classe: c.classe, nivel: c.nivel, data: String(c.data).slice(0, 10), instrutor: instrutor });
+      }));
+      registros.sort((a, b) => cmpNome(a.nome, b.nome) || a.data.localeCompare(b.data));
+      const simular = $('coSgcSimular').checked;
+      const direto = !simular && $('coSgcDireto').checked;
+      if(!confirm((simular ? '[SIMULAÇÃO] ' : '') + 'Enviar ' + plural(registros.length, 'classe', 'classes') + ' ao robô do SGC?' + String.fromCharCode(10, 10) + (direto ? 'ATENÇÃO: elas serão SALVAS NO SGC direto, sem nova confirmação. O lançamento no SGC não pode ser desfeito por aqui. O robô pula o que já existe e confere cada lançamento.' : 'O robô confere o que já existe no SGC e só salva depois da sua confirmação aqui.') + String.fromCharCode(10, 10) + '(As opções "Só simular" e "Salvar direto" ficam no cartão Robô do SGC.)')) return;
+      const u = window.__currentUsuario || {};
+      const btn = $('coSgcClEnviar'); btn.disabled = true;
+      const ped = await supa.from('pedidos_sgc').insert({ criado_por: u.nome || null, simular: simular }).select('id').single();
+      if(ped.error || !ped.data){ btn.disabled = false; alert('Não foi possível criar o pedido: ' + (ped.error ? ped.error.message : '')); return; }
+      const it = await supa.from('pedidos_sgc_itens').insert(registros.map((r, i) => ({ pedido_id: ped.data.id, ordem: i, tipo: 'classe', nome: r.nome, especialidade: r.especialidade, classe: r.classe, nivel: r.nivel, data: r.data, instrutor: r.instrutor, decisao: direto ? 'salvar' : null })));
+      btn.disabled = false;
+      if(it.error){
+        await supa.from('pedidos_sgc').delete().eq('id', ped.data.id);
+        alert(/tipo|nivel|classe/i.test(it.error.message) ? 'Falta atualizar o banco para lançar classes: rode de novo o arquivo supabase/robo-sgc.sql no SQL Editor do Supabase.' : 'Não foi possível criar os itens do pedido: ' + it.error.message);
+        return;
+      }
+      $('coSgcClLista').querySelectorAll('input:checked').forEach(i => { i.checked = false; });
+      sgcClContagem();
+      await atualizarRobo();
+    }
+    $('coSgcClBusca').addEventListener('input', renderSgcClasses);
+    $('coSgcClNivel').addEventListener('change', renderSgcClasses);
+    $('coSgcClDesde').addEventListener('change', renderSgcClasses);
+    $('coSgcClLista').addEventListener('change', sgcClContagem);
+    $('coSgcClLista').addEventListener('click', e => {
+      const t = e.target.closest('[data-sgc-todas],[data-sgc-nenhuma]'); if(!t) return;
+      const marcar = t.hasAttribute('data-sgc-todas');
+      t.closest('details').querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = marcar; });
+      sgcClContagem();
+    });
+    $('coSgcClEnviar').addEventListener('click', () => { enviarClassesAoSgc(); });
     function sgcContagem(){
       const n = $('coSgcLista').querySelectorAll('input:checked').length;
       $('coSgcContagem').textContent = n ? plural(n, 'selecionada', 'selecionadas') : '';
@@ -41142,7 +41441,7 @@ const REQ_SUMMARIES = {
       if(!alvo.length) return;
       const nl = String.fromCharCode(10);
       const lista = alvo.slice(0, 12).map(i => '• ' + i.nome + ' — ' + i.especialidade + ' (' + dataBr(i.data) + ')').join(nl) + (alvo.length > 12 ? nl + '… e mais ' + (alvo.length - 12) : '');
-      if(!confirm('Salvar no SGC, sem perguntar de novo, ' + plural(alvo.length, 'especialidade', 'especialidades') + '?' + nl + nl + lista + nl + nl + 'Elas já foram conferidas no SGC e ainda não estão salvas. O robô confere de novo antes de salvar e verifica se cada uma entrou.')) return;
+      if(!confirm('Salvar no SGC, sem perguntar de novo, ' + plural(alvo.length, 'lançamento', 'lançamentos') + '?' + nl + nl + lista + nl + nl + 'Elas já foram conferidas no SGC e ainda não estão salvas. O robô confere de novo antes de salvar e verifica se cada uma entrou.')) return;
       const { error } = await supa.from('pedidos_sgc_itens').update({ decisao: 'salvar' }).eq('pedido_id', id).is('decisao', null).eq('situacao', 'preenchido');
       if(error){ alert('Não foi possível confirmar: ' + error.message); return; }
       await atualizarRobo();
@@ -41454,6 +41753,7 @@ const REQ_SUMMARIES = {
     $('coPaneEnt').addEventListener('change', aoMudarEntrega);
     $('coPaneEnt').addEventListener('click', aoClicarEntrega);
     $('coHistBtn').addEventListener('click', () => pdfHistoricoClube($('coHistAno').value));
+    $('coHistClasseBtn').addEventListener('click', () => pdfHistoricoPorClasse($('coHistClasseAno').value));
     ligarTooltip($('coGrafEspec')); ligarTooltip($('coGrafClasses'));
     document.addEventListener('cedros:loggedin', window.__coordAplicarVisibilidade);
     window.__coordAplicarVisibilidade();

@@ -14692,6 +14692,12 @@
               <button type="button" class="co-btn" id="coHistBtn">Gerar PDF</button>
             </div>
             <div class="co-card">
+              <h4 class="co-card-titulo">Classes e especialidades do ano, por classe</h4>
+              <p class="co-nota">O mesmo histórico, mas organizado por classe (Amigo, Companheiro, Pesquisador...) em vez de por desbravador — pra conferir turma por turma.</p>
+              <select id="coHistClasseAno" class="co-input"></select>
+              <button type="button" class="co-btn" id="coHistClasseBtn">Gerar PDF</button>
+            </div>
+            <div class="co-card">
               <h4 class="co-card-titulo">Relatório geral do clube</h4>
               <p class="co-nota">Todos os desbravadores, por classe: requisitos concluídos, porcentagem e especialidades.</p>
               <button type="button" class="co-btn" id="coRelGeral">Gerar PDF</button>
@@ -38959,6 +38965,7 @@ const REQ_SUMMARIES = {
       $('coRelAno').innerHTML = '<option value="todos">Todos os anos</option>' + anos.map(a => '<option value="' + a + '">' + a + '</option>').join('');
       const anosHist = Array.from(new Set(todasEspec.map(e => e.ano).concat(pessoas.flatMap(p => classesDe(p).map(c => c.ano))).filter(Boolean))).sort((a, b) => b - a);
       $('coHistAno').innerHTML = '<option value="todos">Todos os anos</option>' + anosHist.map(a => '<option value="' + a + '">' + a + '</option>').join('');
+      { const at = $('coHistClasseAno').value; $('coHistClasseAno').innerHTML = $('coHistAno').innerHTML; if(at) $('coHistClasseAno').value = at; }
       { const at = $('coFolhaAno').value; $('coFolhaAno').innerHTML = $('coHistAno').innerHTML; if(at) $('coFolhaAno').value = at; renderFolha(); }
       const cat = $('coCatalogo');
       if(cat && !cat.children.length){
@@ -39889,6 +39896,62 @@ const REQ_SUMMARIES = {
       });
       rodape(doc);
       salvarPDF(doc, 'historico-' + (todos ? 'todos-os-anos' : ano) + '.pdf');
+    }
+
+    // Mesmo histórico do ano, mas organizado por classe (Amigo, Companheiro...)
+    // em vez de por desbravador — agrupa pela classe concluída naquele ano, e
+    // lista junto as especialidades do mesmo ano de cada um.
+    function pdfHistoricoPorClasse(ano){
+      const todos = ano === 'todos';
+      const porClasse = {};
+      let totalClasses = 0;
+      pessoas.forEach(p => {
+        const cls = classesDe(p).filter(c => c.classe !== PENDENTE_DIRETORIA && (todos || String(c.ano) === String(ano)));
+        if(!cls.length) return;
+        const especsAno = p.especs.filter(e => todos || String(e.ano) === String(ano));
+        const porClasseDaPessoa = {};
+        cls.forEach(c => { (porClasseDaPessoa[c.classe] = porClasseDaPessoa[c.classe] || []).push(c); });
+        Object.keys(porClasseDaPessoa).forEach(classe => {
+          totalClasses += porClasseDaPessoa[classe].length;
+          (porClasse[classe] = porClasse[classe] || []).push({ nome: p.nome, itens: porClasseDaPessoa[classe], especs: especsAno });
+        });
+      });
+      const chaves = Object.keys(porClasse).sort((a, b) => ordemClasse(a) - ordemClasse(b));
+      if(!chaves.length){ alert(todos ? 'Ainda não há classes concluídas registradas.' : 'Nenhuma classe concluída em ' + ano + '.'); return; }
+      const doc = novoDoc(); if(!doc) return;
+      const tit = todos ? 'Classes e especialidades por classe' : 'Classes e especialidades de ' + ano + ', por classe';
+      let y = cabecalho(doc, 'Classes e especialidades por classe');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(todos ? 'Por classe — todos os anos' : 'Por classe em ' + ano, 16, y); y += 6;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(80, 90, 82);
+      doc.text(plural(totalClasses, 'classe concluída', 'classes concluídas') + ' · ' + hojeLongo(), 16, y); y += 10;
+      doc.setTextColor(20, 24, 20);
+      chaves.forEach(classe => {
+        const linhas = porClasse[classe].sort((a, b) => cmpNome(a.nome, b.nome));
+        y = garantir(doc, y, 20, tit);
+        y = secao(doc, y, classe.toLocaleUpperCase('pt-BR') + '  —  ' + plural(linhas.length, 'desbravador', 'desbravadores'), tit);
+        linhas.forEach(l => {
+          y = garantir(doc, y, 14, tit);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(22, 120, 60); doc.text(l.nome, 16, y); y += 5.6;
+          doc.setFontSize(10);
+          l.itens.forEach(c => {
+            y = garantir(doc, y, 6, tit); doc.setFont('helvetica', 'normal'); doc.setTextColor(20, 24, 20);
+            doc.text(doc.splitTextToSize('•  ' + rotuloClasse(c.classe, c.nivel) + etiquetaInvest(c), 150)[0], 18, y);
+            doc.text(dataOuAno(c.data, c.ano), 194, y, { align: 'right' }); y += 5.6;
+          });
+          if(l.especs.length){
+            y = garantir(doc, y, 6, tit); doc.setFont('helvetica', 'bold'); doc.setTextColor(150, 105, 10); doc.text('Especialidades', 18, y); y += 5.4;
+            l.especs.slice().sort((m, n) => (m.data_conclusao || '').localeCompare(n.data_conclusao || '')).forEach(e => {
+              y = garantir(doc, y, 6, tit); doc.setFont('helvetica', 'normal'); doc.setTextColor(20, 24, 20);
+              doc.text(doc.splitTextToSize('•  ' + e.especialidade + (e.categoria ? ' (' + e.categoria + ')' : '') + etiquetaAssin(e), 148)[0], 20, y);
+              doc.text(dataOuAno(e.data_conclusao, e.ano), 194, y, { align: 'right' }); y += 5.6;
+            });
+          }
+          y += 2.5;
+        });
+        y += 2;
+      });
+      rodape(doc);
+      salvarPDF(doc, 'historico-por-classe-' + (todos ? 'todos-os-anos' : ano) + '.pdf');
     }
 
     // Gráfico de barras no PDF (retângulos), com o valor sobre cada barra.
@@ -41690,6 +41753,7 @@ const REQ_SUMMARIES = {
     $('coPaneEnt').addEventListener('change', aoMudarEntrega);
     $('coPaneEnt').addEventListener('click', aoClicarEntrega);
     $('coHistBtn').addEventListener('click', () => pdfHistoricoClube($('coHistAno').value));
+    $('coHistClasseBtn').addEventListener('click', () => pdfHistoricoPorClasse($('coHistClasseAno').value));
     ligarTooltip($('coGrafEspec')); ligarTooltip($('coGrafClasses'));
     document.addEventListener('cedros:loggedin', window.__coordAplicarVisibilidade);
     window.__coordAplicarVisibilidade();
