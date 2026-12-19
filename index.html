@@ -1205,6 +1205,54 @@
     #view-planning .pl-legend-item{ flex:0 0 auto; white-space:nowrap; }
   }
 
+  /* ---- Planejamento Anual: tela do dia em painel verde ----
+     A lista do dia vira um painel curvo, com o horário numa coluna à esquerda e
+     a categoria numa pastilha escura à direita. A lógica é a mesma de antes. */
+  .pl-dayview-list-wrap{
+    margin-top:2px; padding:18px 16px calc(96px + env(safe-area-inset-bottom,0px));
+    border-radius:32px 32px 0 0;
+    background:linear-gradient(180deg, #0E7A43 0%, #064A29 100%);
+  }
+  .pl-dayview-list-wrap .pl-dayview-subtitle{ margin:0 2px 8px; font-size:13px; color:rgba(255,255,255,0.92); }
+  .pl-dayview-list-wrap .pl-dayview-empty{ color:rgba(255,255,255,0.9); }
+  .pl-dayview-item{
+    display:grid; grid-template-columns:72px minmax(0,1fr); gap:0; align-items:center;
+    background:none; border:none; border-top:1px solid rgba(255,255,255,0.2); border-radius:0;
+    padding:12px 0; margin:0;
+  }
+  .pl-dayview-item:active{ transform:none; background:rgba(255,255,255,0.08); }
+  .pl-dayview-item-bar, .pl-dayview-item-time{ display:none; }
+  .pl-dayview-item-when{
+    align-self:stretch; display:flex; flex-direction:column; justify-content:center; gap:2px;
+    border-right:1px solid rgba(255,255,255,0.28); padding-right:8px;
+  }
+  .pl-dayview-item-when b{ font-size:13px; font-weight:800; color:#fff; }
+  .pl-dayview-item-when span{ font-size:12px; font-weight:600; color:rgba(255,255,255,0.9); }
+  .pl-dayview-item-body{ padding-left:14px; }
+  .pl-dayview-item-title{ font-size:15px; color:#fff; }
+  .pl-dayview-item-local{ color:rgba(255,255,255,0.9); }
+  .pl-dayview-item .pl-event-tag{
+    display:flex; align-items:center; gap:6px; background:rgba(0,0,0,0.32); color:#fff;
+  }
+  .pl-dayview-item .pl-event-tag::before{ content:""; width:7px; height:7px; border-radius:50%; background:#D3DBD6; flex-shrink:0; }
+  .pl-dayview-item .pl-tag-green::before{ background:#7DF0AE; }
+  .pl-dayview-item .pl-tag-gold::before{ background:#F2C94C; }
+  .pl-dayview-item .pl-tag-blue::before{ background:#8DB8FF; }
+  .pl-dayview-item .pl-tag-red::before{ background:#FF9A8E; }
+  .pl-dayview-item .pl-tag-purple::before{ background:#C9AEFF; }
+  /* Feriado dentro do painel verde: mesmo traço tracejado, texto claro. */
+  .pl-dayview-list-wrap .pl-dayview-holiday{ background:rgba(0,0,0,0.2); border-color:rgba(255,255,255,0.35); }
+  .pl-dayview-list-wrap .pl-dayview-holiday-name{ color:#fff; }
+  .pl-dayview-list-wrap .pl-dayview-holiday-type{ color:#FFD2CB !important; }
+
+  /* Botão de adicionar: pílula "Novo" no lugar do círculo só com "+". */
+  #view-planning .pl-fab{
+    width:auto; height:48px; padding:0 18px 0 14px; border-radius:24px; gap:6px;
+  }
+  #view-planning .pl-fab svg{ width:20px; height:20px; }
+  #view-planning .pl-fab::after{ content:"Novo"; font-size:14px; font-weight:800; }
+  #plDayViewFab{ background:var(--cream); color:#064A29; box-shadow:0 10px 24px rgba(0,0,0,0.35); }
+
   /* ---- Planejamento Anual: destaque momentâneo ao pular pra um evento pelo calendário ---- */
   @keyframes pl-event-flash-pulse{
     0%, 100%{ box-shadow:0 8px 18px rgba(0,0,0,0.22); }
@@ -18955,6 +19003,7 @@
       const timeLabel = card.dataset.time + (card.dataset.timeEnd ? ' – ' + card.dataset.timeEnd : '');
       item.innerHTML =
         '<span class="pl-dayview-item-bar" style="background:' + (CAL_TAG_COLOR[tag] || CAL_TAG_COLOR.gray) + '"></span>' +
+        '<div class="pl-dayview-item-when"><b></b><span></span></div>' +
         '<div class="pl-dayview-item-body">' +
           '<div class="pl-dayview-item-top">' +
             '<h5 class="pl-dayview-item-title"></h5>' +
@@ -18970,6 +19019,8 @@
           '</p>' +
         '</div>';
       item.querySelector('.pl-dayview-item-title').textContent = card.dataset.title || '';
+      item.querySelector('.pl-dayview-item-when b').textContent = card.dataset.time || 'Dia todo';
+      item.querySelector('.pl-dayview-item-when span').textContent = card.dataset.timeEnd || '';
       item.querySelector('.pl-event-tag').textContent = card.dataset.tagLabel || '';
       item.querySelector('.pl-dayview-item-time').lastChild.textContent = timeLabel;
       item.querySelector('.pl-dayview-item-local').lastChild.textContent = card.dataset.local || '';
