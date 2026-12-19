@@ -1173,6 +1173,38 @@
   #view-planning .pl-event-card.pl-event-past{ opacity:0.5; }
   #view-planning .pl-event-card.pl-event-past:active{ opacity:0.65; }
 
+  /* ---- Planejamento Anual: visual compacto ----
+     Só aparência (nenhuma lógica muda): calendário mais baixo, para a lista de
+     eventos aparecer sem rolar; filtros de categoria numa fileira só, que rola
+     de lado; busca e chave Mês | Ano com a mesma altura de toque. */
+  #view-planning .pl-calendar-card{ margin:0 0 12px; padding:8px 8px 6px; border-radius:20px; }
+  #view-planning .pl-cal-head{ padding:0 0 6px; }
+  #view-planning .pl-cal-month-label{ font-size:16px; }
+  #view-planning .pl-cal-nav{ width:36px; height:36px; border:1px solid rgba(255,255,255,0.08); }
+  #view-planning .pl-cal-weekdays{ font-size:11.5px; color:rgba(245,239,225,0.6); padding-bottom:2px; }
+  #view-planning .pl-cal-grid{ row-gap:0; }
+  #view-planning .pl-cal-day{ aspect-ratio:auto; height:42px; gap:2px; font-size:14.5px; }
+  #view-planning .pl-cal-day-num{ width:30px; height:30px; }
+  #view-planning .pl-cal-day-dots{ gap:3px; height:5px; }
+  #view-planning .pl-cal-day-dot{ width:5px; height:5px; }
+
+  #view-planning .pl-tools{ margin:0 0 10px; }
+  #view-planning .pl-tools .pl-search-input{ height:44px; border-radius:14px; font-size:13.5px; padding-right:8px; }
+  #view-planning .pl-tools .pl-month-filter-chip{ min-height:44px; box-sizing:border-box; border-radius:14px; }
+  #view-planning .pl-tools .pl-month-filter-chip button{ padding:0 11px; }
+
+  #view-planning .pl-legend-item{ height:36px; }
+  @media (max-width:1099px){
+    #view-planning .pl-legend{
+      flex-wrap:nowrap; overflow-x:auto; margin:0 -16px 14px; padding:0 16px;
+      scrollbar-width:none;
+      -webkit-mask-image:linear-gradient(90deg, #000 90%, transparent);
+      mask-image:linear-gradient(90deg, #000 90%, transparent);
+    }
+    #view-planning .pl-legend::-webkit-scrollbar{ display:none; }
+    #view-planning .pl-legend-item{ flex:0 0 auto; white-space:nowrap; }
+  }
+
   /* ---- Planejamento Anual: destaque momentâneo ao pular pra um evento pelo calendário ---- */
   @keyframes pl-event-flash-pulse{
     0%, 100%{ box-shadow:0 8px 18px rgba(0,0,0,0.22); }
