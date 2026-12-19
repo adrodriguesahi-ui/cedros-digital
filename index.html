@@ -3858,6 +3858,25 @@
     background:rgba(63,203,107,0.16); color:var(--accent); border:none;
     border-radius:20px; padding:6px 12px; font-size:11.5px; font-weight:800; cursor:pointer;
   }
+  .cl-student-bar-actions{ display:flex; gap:8px; align-items:center; }
+  .cl-grupo-btn{ background:rgba(255,255,255,0.06); color:rgba(245,239,225,0.8); }
+  .cl-grupo-btn.active{ background:var(--accent); color:#08130A; }
+  #clContent.cl-modo-grupo .cl-activity-card{ outline:1.5px dashed rgba(63,203,107,0.45); outline-offset:-2px; }
+  .cl-grupo-resumo{ display:flex; align-items:center; gap:10px; margin:2px 0 10px; font-size:12px; font-weight:700; color:rgba(245,239,225,0.7); }
+  .cl-grupo-resumo-bar{ flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,0.1); overflow:hidden; }
+  .cl-grupo-resumo-bar > span{ display:block; height:100%; width:0; background:var(--accent); }
+  .cl-grupo-tools{ display:flex; gap:8px; margin-bottom:8px; }
+  .cl-grupo-mini{ background:rgba(255,255,255,0.06); border:none; border-radius:20px; padding:6px 12px; font-size:11.5px; font-weight:800; color:rgba(245,239,225,0.85); cursor:pointer; }
+  .cl-grupo-lista{ display:flex; flex-direction:column; gap:6px; max-height:38vh; overflow-y:auto; }
+  .cl-grupo-row{ display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,0.04); border:1.5px solid transparent; cursor:pointer; }
+  .cl-grupo-row.sel{ border-color:var(--accent); background:rgba(63,203,107,0.10); }
+  .cl-grupo-check{ width:20px; height:20px; border-radius:6px; border:2px solid rgba(245,239,225,0.35); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:900; color:#08130A; flex-shrink:0; }
+  .cl-grupo-row.sel .cl-grupo-check{ background:var(--accent); border-color:var(--accent); }
+  .cl-grupo-nome{ flex:1; min-width:0; font-size:13.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cl-grupo-pill{ border:none; cursor:pointer; border-radius:20px; padding:5px 10px; font-size:11.5px; font-weight:800; white-space:nowrap; }
+  .cl-grupo-pill[data-status="todo"]{ background:rgba(255,255,255,0.08); color:rgba(245,239,225,0.7); }
+  .cl-grupo-pill[data-status="progress"]{ background:rgba(233,196,106,0.18); color:var(--gold); }
+  .cl-grupo-pill[data-status="done"]{ background:rgba(63,203,107,0.18); color:var(--accent); }
   .cl-student-chips{ display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; -webkit-overflow-scrolling:touch; }
   .cl-student-chip{
     flex-shrink:0; white-space:nowrap; cursor:pointer;
@@ -6770,7 +6789,10 @@
         <div class="cl-student-bar" id="clStudentBar" style="display:none;">
           <div class="cl-student-bar-head">
             <span class="cl-student-bar-label" id="clStudentModeLabel">Editando requisitos da classe</span>
-            <button type="button" class="cl-student-add-btn" id="clStudentAddBtn">+ Aluno</button>
+            <span class="cl-student-bar-actions">
+              <button type="button" class="cl-student-add-btn cl-grupo-btn" id="clGrupoBtn" style="display:none;" aria-pressed="false">☑ Em grupo</button>
+              <button type="button" class="cl-student-add-btn" id="clStudentAddBtn">+ Aluno</button>
+            </span>
           </div>
           <span class="cl-student-progress-summary" id="clStudentProgressSummary" style="display:none;"></span>
           <div class="cl-student-chips" id="clStudentChips"></div>
@@ -11263,6 +11285,36 @@
           <div class="pl-modal-actions">
             <button type="button" class="pl-btn pl-btn-danger" id="clAreaMoverConfirma">Mover e excluir</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Status em grupo: escolhe vários alunos e aplica o mesmo status a um
+           requisito (ou muda o status de um aluno só, tocando na etiqueta). -->
+      <div class="pl-modal-overlay" id="clGrupoOverlay">
+        <div class="pl-modal">
+          <div class="pl-modal-head">
+            <h4 class="pl-modal-title" id="clGrupoTitle">Status por aluno</h4>
+            <button type="button" class="pl-modal-close" id="clGrupoClose" aria-label="Fechar">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <p class="cl-req-subtitulo" id="clGrupoSub" style="display:none;"></p>
+          <div class="cl-grupo-resumo"><span class="cl-grupo-resumo-bar"><span id="clGrupoBarFill"></span></span><span id="clGrupoResumoTxt"></span></div>
+          <div class="cl-grupo-tools">
+            <button type="button" class="cl-grupo-mini" id="clGrupoTodos">Selecionar todos</button>
+            <button type="button" class="cl-grupo-mini" id="clGrupoPendentes">Só pendentes</button>
+          </div>
+          <div class="cl-grupo-lista" id="clGrupoLista"></div>
+          <p class="pl-reminder-hint" style="margin:6px 0 10px;">Toque na linha para selecionar. Toque na etiqueta de status para mudar só aquele aluno.</p>
+          <label class="pl-field-label" id="clGrupoAlvoLabel" style="margin-top:0;">Aplicar aos selecionados</label>
+          <div class="cl-status-pick-options" id="clGrupoAlvo">
+            <button type="button" class="cl-status-pick-btn" data-status="todo" data-color="gray">Não iniciada</button>
+            <button type="button" class="cl-status-pick-btn" data-status="progress" data-color="gold">Em andamento</button>
+            <button type="button" class="cl-status-pick-btn selected" data-status="done" data-color="green">Concluída</button>
+          </div>
+          <p class="pl-reminder-hint" id="clGrupoAviso" style="display:none; color:#FF9C8F;"></p>
+          <button type="button" class="pl-btn pl-btn-primary" id="clGrupoAplicar" style="width:100%; margin-top:12px;" disabled>Selecione alunos</button>
+          <button type="button" class="cl-grupo-mini" id="clGrupoDesfazer" style="display:none; margin:10px auto 0;">↶ Desfazer última aplicação</button>
         </div>
       </div>
 
@@ -20262,6 +20314,26 @@
       });
       if(reqEmptyHint) reqEmptyHint.style.display = visible ? 'none' : '';
       updateGroupVisibleCount(group);
+      atualizarContadoresDosFiltros(group);
+    }
+
+    // Cada chip de filtro mostra quantos requisitos tem naquele status ("Faltam 31").
+    // Conta tudo que vale para a pessoa (ignora só o filtro de idade), sem olhar
+    // a busca nem o chip ativo, para o número não pular enquanto se filtra.
+    function atualizarContadoresDosFiltros(group){
+      if(!reqFilterChips) return;
+      const cont = { all: 0, todo: 0, progress: 0, done: 0 };
+      group.querySelectorAll('.cl-activity-card').forEach(card => {
+        if(card.classList.contains('cl-hide-age')) return;
+        cont.all++;
+        const st = effectiveCardStatus(card);
+        if(cont[st] !== undefined) cont[st]++;
+      });
+      reqFilterChips.querySelectorAll('.cl-req-chip').forEach(chip => {
+        if(!chip.dataset.base) chip.dataset.base = chip.textContent.trim();
+        const n = cont[chip.dataset.status];
+        chip.textContent = chip.dataset.base + (n === undefined ? '' : ' ' + n);
+      });
     }
 
     function resetRequisitoFilter(){
@@ -21589,6 +21661,7 @@
       studentChips.innerHTML = '';
       const canManage = canManageStudents(className);
       studentAddBtn.style.display = canManage ? '' : 'none';
+      if(window.__clAtualizarBotaoGrupo) window.__clAtualizarBotaoGrupo(canManage && selectedStudent === null && (CLASS_STUDENTS[className] || []).length > 0);
 
       const allChip = document.createElement('button');
       allChip.type = 'button';
@@ -23345,6 +23418,179 @@
     }
     window.__clAplicarStatusRequisito = aplicarStatusRequisito;
 
+    // ---- Status em grupo ----
+    // Marca o mesmo status de um requisito para vários alunos de uma vez, ou
+    // muda o de um aluno só. Reaproveita aplicarStatusRequisito (que grava no
+    // Supabase e mexe nos pontos da unidade), trocando selectedStudent por um
+    // instante, aluno por aluno.
+    const grupoBtn = document.getElementById('clGrupoBtn');
+    const grupoOverlay = document.getElementById('clGrupoOverlay');
+    const grupoLista = document.getElementById('clGrupoLista');
+    const grupoAplicar = document.getElementById('clGrupoAplicar');
+    const grupoAviso = document.getElementById('clGrupoAviso');
+    const grupoDesfazer = document.getElementById('clGrupoDesfazer');
+    let grupoAtivo = false;
+    let grupoCard = null;
+    let grupoSel = new Set();
+    let grupoAlvo = 'done';
+    let grupoUndo = null; // { card, anterior: { aluno: status } }
+    let grupoOcupado = false;
+    const GRUPO_ROTULO = { todo: 'Não iniciada', progress: 'Em andamento', done: 'Concluída' };
+    const GRUPO_PROXIMO = { todo: 'progress', progress: 'done', done: 'todo' };
+
+    window.__clModoGrupo = () => grupoAtivo;
+    window.__clAtualizarBotaoGrupo = (visivel) => {
+      if(!grupoBtn) return;
+      grupoBtn.style.display = visivel ? '' : 'none';
+      if(!visivel && grupoAtivo) definirModoGrupo(false);
+    };
+    function definirModoGrupo(ligado){
+      grupoAtivo = !!ligado;
+      if(grupoBtn){
+        grupoBtn.classList.toggle('active', grupoAtivo);
+        grupoBtn.setAttribute('aria-pressed', grupoAtivo ? 'true' : 'false');
+      }
+      if(content) content.classList.toggle('cl-modo-grupo', grupoAtivo);
+      if(studentModeLabel && !selectedStudent){
+        studentModeLabel.textContent = grupoAtivo
+          ? 'Modo em grupo: toque num requisito para marcar vários alunos'
+          : 'Editando requisitos da classe';
+      }
+    }
+    if(grupoBtn) grupoBtn.addEventListener('click', () => definirModoGrupo(!grupoAtivo));
+
+    function statusDoAluno(nome){
+      return ((CLASS_PROGRESS[currentClass] || {})[nome] || {})[grupoCard.dataset.title] || 'todo';
+    }
+
+    // O que impede marcar "Concluída" sem passar pela ficha do aluno.
+    function motivoParaNaoConcluirEmGrupo(){
+      const titulo = grupoCard.dataset.title;
+      if(requisitoDeIdade(currentClass, grupoCard) && !podeValidarIdade())
+        return 'A idade mínima é validada pela Secretaria do clube.';
+      if(exigeComprovacao(currentClass, titulo))
+        return 'Este requisito exige comprovação e resumo: conclua aluno por aluno, na ficha dele.';
+      if(ehMembroAtivo(currentClass, grupoCard))
+        return '"Membro ativo" confere a frequência de cada aluno: conclua aluno por aluno.';
+      return '';
+    }
+
+    async function aplicarParaAluno(nome, status){
+      const anterior = selectedStudent;
+      selectedStudent = nome;
+      try { return await aplicarStatusRequisito(grupoCard, status, {}); }
+      finally { selectedStudent = anterior; }
+    }
+
+    function pintarGrupo(){
+      const alunos = CLASS_STUDENTS[currentClass] || [];
+      grupoLista.innerHTML = '';
+      let feitos = 0;
+      alunos.forEach(nome => {
+        const st = statusDoAluno(nome);
+        if(st === 'done') feitos++;
+        const row = document.createElement('div');
+        row.className = 'cl-grupo-row' + (grupoSel.has(nome) ? ' sel' : '');
+        const chk = document.createElement('span'); chk.className = 'cl-grupo-check'; chk.textContent = grupoSel.has(nome) ? '✓' : '';
+        const nm = document.createElement('span'); nm.className = 'cl-grupo-nome'; nm.textContent = nome;
+        const pill = document.createElement('button');
+        pill.type = 'button'; pill.className = 'cl-grupo-pill'; pill.dataset.status = st;
+        pill.textContent = GRUPO_ROTULO[st] + ' ↻';
+        pill.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if(grupoOcupado) return;
+          const prox = GRUPO_PROXIMO[st];
+          if(prox === 'done' && motivoParaNaoConcluirEmGrupo()){ mostrarAvisoGrupo(motivoParaNaoConcluirEmGrupo()); return; }
+          grupoOcupado = true;
+          grupoUndo = { card: grupoCard, anterior: { [nome]: st } };
+          await aplicarParaAluno(nome, prox);
+          grupoOcupado = false;
+          applyStudentProgressToCards();
+          pintarGrupo();
+        });
+        row.addEventListener('click', () => {
+          if(grupoSel.has(nome)) grupoSel.delete(nome); else grupoSel.add(nome);
+          pintarGrupo();
+        });
+        row.append(chk, nm, pill);
+        grupoLista.appendChild(row);
+      });
+      const pct = alunos.length ? Math.round(feitos / alunos.length * 100) : 0;
+      document.getElementById('clGrupoBarFill').style.width = pct + '%';
+      document.getElementById('clGrupoResumoTxt').textContent = feitos + ' de ' + alunos.length + ' concluíram';
+      document.getElementById('clGrupoTodos').textContent = grupoSel.size === alunos.length && alunos.length ? 'Limpar' : 'Selecionar todos';
+      const n = grupoSel.size;
+      grupoAplicar.disabled = !n;
+      grupoAplicar.textContent = n
+        ? 'Aplicar "' + GRUPO_ROTULO[grupoAlvo] + '" a ' + n + (n === 1 ? ' aluno' : ' alunos')
+        : 'Selecione alunos acima';
+      document.querySelectorAll('#clGrupoAlvo .cl-status-pick-btn').forEach(b => b.classList.toggle('selected', b.dataset.status === grupoAlvo));
+      const bloqueio = grupoAlvo === 'done' ? motivoParaNaoConcluirEmGrupo() : '';
+      if(bloqueio){ mostrarAvisoGrupo(bloqueio); grupoAplicar.disabled = true; }
+      else mostrarAvisoGrupo('');
+      grupoDesfazer.style.display = grupoUndo ? '' : 'none';
+    }
+    function mostrarAvisoGrupo(txt){
+      grupoAviso.textContent = txt || '';
+      grupoAviso.style.display = txt ? '' : 'none';
+    }
+
+    window.__clAbrirGrupo = function(card){
+      grupoCard = card;
+      grupoSel = new Set();
+      grupoAlvo = 'done';
+      grupoUndo = null;
+      document.getElementById('clGrupoTitle').textContent = tituloExibicao(currentClass, card.dataset.title);
+      const texto = textoDoRequisito(currentClass, card.dataset.title);
+      const sub = (texto && texto.subtitulo) ? texto.subtitulo : (card.dataset.desc || '');
+      const subEl = document.getElementById('clGrupoSub');
+      subEl.textContent = sub;
+      subEl.style.display = sub ? '' : 'none';
+      pintarGrupo();
+      grupoOverlay.classList.add('show');
+    };
+
+    document.getElementById('clGrupoClose').addEventListener('click', () => grupoOverlay.classList.remove('show'));
+    grupoOverlay.addEventListener('click', (e) => { if(e.target === grupoOverlay) grupoOverlay.classList.remove('show'); });
+    document.getElementById('clGrupoTodos').addEventListener('click', () => {
+      const alunos = CLASS_STUDENTS[currentClass] || [];
+      grupoSel = (grupoSel.size === alunos.length) ? new Set() : new Set(alunos);
+      pintarGrupo();
+    });
+    document.getElementById('clGrupoPendentes').addEventListener('click', () => {
+      grupoSel = new Set((CLASS_STUDENTS[currentClass] || []).filter(n => statusDoAluno(n) !== 'done'));
+      pintarGrupo();
+    });
+    document.querySelectorAll('#clGrupoAlvo .cl-status-pick-btn').forEach(btn => {
+      btn.addEventListener('click', () => { grupoAlvo = btn.dataset.status; pintarGrupo(); });
+    });
+    grupoAplicar.addEventListener('click', async () => {
+      if(grupoOcupado || !grupoSel.size) return;
+      if(grupoAlvo === 'done' && motivoParaNaoConcluirEmGrupo()) return;
+      grupoOcupado = true;
+      grupoAplicar.disabled = true;
+      grupoAplicar.textContent = 'Aplicando…';
+      const alvos = Array.from(grupoSel);
+      const anterior = {};
+      alvos.forEach(n => { anterior[n] = statusDoAluno(n); });
+      for(const nome of alvos){ await aplicarParaAluno(nome, grupoAlvo); }
+      grupoUndo = { card: grupoCard, anterior };
+      grupoSel = new Set();
+      grupoOcupado = false;
+      applyStudentProgressToCards();
+      pintarGrupo();
+    });
+    grupoDesfazer.addEventListener('click', async () => {
+      if(grupoOcupado || !grupoUndo || grupoUndo.card !== grupoCard) return;
+      grupoOcupado = true;
+      const desfazer = grupoUndo;
+      grupoUndo = null;
+      for(const nome of Object.keys(desfazer.anterior)){ await aplicarParaAluno(nome, desfazer.anterior[nome]); }
+      grupoOcupado = false;
+      applyStudentProgressToCards();
+      pintarGrupo();
+    });
+
     statusPickOverlay.querySelectorAll('.cl-status-pick-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         if(!statusPickCard || !selectedStudent) return;
@@ -23730,6 +23976,11 @@
       if(content.classList.contains('cl-modo-ordenar')) return;
       if(selectedStudent){
         openStatusPick(card);
+        return;
+      }
+      // Modo "Em grupo": o toque abre a escolha de alunos em vez do editor de texto.
+      if(window.__clModoGrupo && window.__clModoGrupo() && canManageStudents(currentClass)){
+        window.__clAbrirGrupo(card);
         return;
       }
       // Sem aluno escolhido, tocar no requisito abre o editor de texto, que
