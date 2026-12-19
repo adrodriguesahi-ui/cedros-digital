@@ -3066,8 +3066,15 @@
     overflow:hidden; overflow-wrap:anywhere;
   }
   #view-classes .cl-activity-card .pl-event-meta{
-    display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+    overflow:hidden; white-space:normal; line-height:1.4;
   }
+  /* Progresso por área e % de cada aluno (só aparecem com um aluno escolhido). */
+  .cl-area-heading-done{ font-size:10.5px; font-weight:800; color:rgba(245,239,225,0.55); text-transform:none; letter-spacing:0; margin-right:6px; }
+  .cl-area-prog{ width:44px; height:4px; border-radius:2px; background:rgba(255,255,255,0.12); overflow:hidden; margin-right:8px; flex-shrink:0; }
+  .cl-area-prog > span{ display:block; height:100%; width:0; background:var(--accent); transition:width .25s; }
+  .cl-chip-pct{ margin-left:6px; font-size:11px; font-weight:900; opacity:0.75; }
+  #clContent{ padding-bottom:110px; }
   /* A badge de comprovação é inline, então continua cabendo na mesma linha. */
   #view-classes .cl-activity-card .pl-event-meta .cl-req-exige-badge{ vertical-align:-1px; }
 
@@ -6788,7 +6795,7 @@
 
         <div class="cl-student-bar" id="clStudentBar" style="display:none;">
           <div class="cl-student-bar-head">
-            <span class="cl-student-bar-label" id="clStudentModeLabel">Editando requisitos da classe</span>
+            <span class="cl-student-bar-label" id="clStudentModeLabel">Editando o modelo da classe · vale para todos os alunos</span>
             <span class="cl-student-bar-actions">
               <button type="button" class="cl-student-add-btn cl-grupo-btn" id="clGrupoBtn" style="display:none;" aria-pressed="false">☑ Em grupo</button>
               <button type="button" class="cl-student-add-btn" id="clStudentAddBtn">+ Aluno</button>
@@ -20317,6 +20324,20 @@
       atualizarContadoresDosFiltros(group);
     }
 
+    // % concluído de cada aluno, ao lado do nome no chip. Conta os requisitos que
+    // valem para a classe (fora o filtro de idade) com o status real do aluno.
+    function atualizarPctDosChips(group){
+      if(!currentClass || !studentChips) return;
+      const cards = Array.from(group.querySelectorAll('.cl-activity-card')).filter(c => !c.classList.contains('cl-hide-age'));
+      if(!cards.length) return;
+      studentChips.querySelectorAll('.cl-student-chip[data-nome]').forEach(chip => {
+        const prog = (CLASS_PROGRESS[currentClass] || {})[chip.dataset.nome] || {};
+        const feitos = cards.filter(c => prog[c.dataset.title] === 'done').length;
+        const el = chip.querySelector('.cl-chip-pct');
+        if(el) el.textContent = Math.round(feitos / cards.length * 100) + '%';
+      });
+    }
+
     // Cada chip de filtro mostra quantos requisitos tem naquele status ("Faltam 31").
     // Conta tudo que vale para a pessoa (ignora só o filtro de idade), sem olhar
     // a busca nem o chip ativo, para o número não pular enquanto se filtra.
@@ -20329,6 +20350,16 @@
         const st = effectiveCardStatus(card);
         if(cont[st] !== undefined) cont[st]++;
       });
+      const comAluno = !!selectedStudent;
+      group.querySelectorAll('.cl-area-section').forEach(sec => {
+        const cards = Array.from(sec.querySelectorAll('.cl-activity-card')).filter(c => !c.classList.contains('cl-hide-age'));
+        const feitos = cards.filter(c => effectiveCardStatus(c) === 'done').length;
+        const prog = sec.querySelector('.cl-area-prog');
+        const dn = sec.querySelector('.cl-area-heading-done');
+        if(prog){ prog.style.display = comAluno ? '' : 'none'; prog.firstElementChild.style.width = (cards.length ? Math.round(feitos / cards.length * 100) : 0) + '%'; }
+        if(dn){ dn.style.display = comAluno ? '' : 'none'; dn.textContent = feitos + '/' + cards.length; }
+      });
+      atualizarPctDosChips(group);
       reqFilterChips.querySelectorAll('.cl-req-chip').forEach(chip => {
         if(!chip.dataset.base) chip.dataset.base = chip.textContent.trim();
         const n = cont[chip.dataset.status];
@@ -20859,7 +20890,7 @@
       selectedStudent = null;
       if(studentBar){
         studentBar.style.display = '';
-        studentModeLabel.textContent = 'Editando requisitos da classe';
+        studentModeLabel.textContent = 'Editando o modelo da classe · vale para todos os alunos';
         renderStudentBar(className);
         applyStudentProgressToCards();
       }
@@ -21677,7 +21708,11 @@
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'cl-student-chip' + (selectedStudent === name ? ' active' : '');
+        chip.dataset.nome = name;
         chip.textContent = name;
+        const pctEl = document.createElement('span');
+        pctEl.className = 'cl-chip-pct';
+        chip.appendChild(pctEl);
         chip.addEventListener('click', () => selectStudent(name));
         wrap.appendChild(chip);
 
@@ -21835,7 +21870,7 @@
 
     async function selectStudent(name){
       selectedStudent = name;
-      studentModeLabel.textContent = name ? ('Marcando presença para: ' + name) : 'Editando requisitos da classe';
+      studentModeLabel.textContent = name ? ('Marcando presença para: ' + name) : 'Editando o modelo da classe · vale para todos os alunos';
       renderStudentBar(currentClass);
       applyStudentProgressToCards();
       // Os sub-itens cumpridos e os anexos são de cada desbravador, então
@@ -22065,7 +22100,7 @@
       if(selectedStudent === name) selectedStudent = null;
 
       studentModalOverlay.classList.remove('show');
-      studentModeLabel.textContent = selectedStudent ? ('Marcando presença para: ' + selectedStudent) : 'Editando requisitos da classe';
+      studentModeLabel.textContent = selectedStudent ? ('Marcando presença para: ' + selectedStudent) : 'Editando o modelo da classe · vale para todos os alunos';
       renderStudentBar(currentClass);
       applyStudentProgressToCards();
       updateHubCounts();
@@ -23454,7 +23489,7 @@
       if(studentModeLabel && !selectedStudent){
         studentModeLabel.textContent = grupoAtivo
           ? 'Modo em grupo: toque num requisito para marcar vários alunos'
-          : 'Editando requisitos da classe';
+          : 'Editando o modelo da classe · vale para todos os alunos';
       }
     }
     if(grupoBtn) grupoBtn.addEventListener('click', () => definirModoGrupo(!grupoAtivo));
@@ -24524,6 +24559,8 @@
         heading.innerHTML =
           '<span class="cl-class-dot cl-color-' + color + '"></span>' +
           '<span class="cl-area-heading-text"></span>' +
+          '<span class="cl-area-heading-done" style="display:none;"></span>' +
+          '<span class="cl-area-prog" style="display:none;"><span></span></span>' +
           '<span class="cl-area-heading-count">' + byArea[area].length + '</span>' +
           '<svg class="cl-area-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
         heading.querySelector('.cl-area-heading-text').textContent = tituloDaArea(className, area);
